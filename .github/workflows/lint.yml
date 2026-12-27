@@ -15,13 +15,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install Ansible and ansible-lint
+      - name: Install ansible-lint in a clean virtualenv
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ansible-core ansible-lint
+          python3 -m venv /tmp/ansible-venv
+          /tmp/ansible-venv/bin/pip install --upgrade pip ansible-lint
 
       - name: Check playbook syntax
-        run: ansible-playbook -i inventory.example.ini playbook.yml --syntax-check
+        run: /tmp/ansible-venv/bin/ansible-playbook -i inventory.example.ini playbook.yml --syntax-check
 
       - name: Run ansible-lint
-        run: ansible-lint playbook.yml
+        run: /tmp/ansible-venv/bin/ansible-lint playbook.yml
