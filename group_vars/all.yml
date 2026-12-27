@@ -1,0 +1,17 @@
+---
+# Default settings for the hardened Ubuntu jump-box baseline.
+# Override any of these with -e on the command line.
+
+ops_user: ops
+ops_ssh_pubkey: ""
+
+# Set to false only when testing inside a non-privileged Docker container.
+configure_ufw: true
+
+jumpbox_packages:
+  - curl
+  - jq
+  - dnsutils
+  - net-tools
+  - tmux
+  - unattended-upgrades

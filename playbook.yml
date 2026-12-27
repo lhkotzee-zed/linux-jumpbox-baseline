@@ -1,0 +1,123 @@
+---
+- name: Harden Ubuntu ops jump box
+  hosts: jumpboxes
+  become: true
+
+  pre_tasks:
+    - name: Verify an SSH public key was provided
+      ansible.builtin.assert:
+        that:
+          - ops_ssh_pubkey is defined
+          - ops_ssh_pubkey | trim | length > 0
+          - ops_ssh_pubkey | trim | split | length >= 2
+        fail_msg: >-
+          Pass the full ops_ssh_pubkey as JSON via
+          -e "{\"ops_ssh_pubkey\":\"$(cat ~/.ssh/id_ed25519.pub)\"}"
+          before running this playbook so Ansible does not truncate it on spaces
+          and lock you out.
+
+  tasks:
+    - name: Create non-root ops user with sudo access
+      ansible.builtin.user:
+        name: "{{ ops_user }}"
+        shell: /bin/bash
+        groups:
+          - sudo
+        append: true
+        create_home: true
+        state: present
+
+    - name: Ensure ops SSH directory exists
+      ansible.builtin.file:
+        path: "/home/{{ ops_user }}/.ssh"
+        state: directory
+        owner: "{{ ops_user }}"
+        group: "{{ ops_user }}"
+        mode: "0700"
+
+    - name: Install SSH public key for ops user
+      ansible.builtin.copy:
+        content: "{{ ops_ssh_pubkey | trim }}\n"
+        dest: "/home/{{ ops_user }}/.ssh/authorized_keys"
+        owner: "{{ ops_user }}"
+        group: "{{ ops_user }}"
+        mode: "0600"
+
+    - name: Ensure sshd_config.d directory exists
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Deploy hardened SSH drop-in config
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-jumpbox-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by linux-jumpbox-baseline Ansible playbook
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PubkeyAuthentication yes
+        validate: /usr/sbin/sshd -t -f %s
+      notify: Reload ssh
+
+    - name: Install jump-box triage utilities and unattended-upgrades
+      ansible.builtin.apt:
+        name: "{{ jumpbox_packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Enable automatic security updates
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Ensure ufw is installed when enabled
+      ansible.builtin.apt:
+        name: ufw
+        state: present
+      when: configure_ufw | bool
+
+    - name: Check current ufw firewall status
+      ansible.builtin.command: ufw status verbose
+      register: ufw_status
+      changed_when: false
+      when: configure_ufw | bool
+
+    - name: Deny incoming traffic by default in ufw
+      ansible.builtin.command: ufw default deny incoming
+      when:
+        - configure_ufw | bool
+        - "'deny (incoming)' not in ufw_status.stdout"
+      changed_when: true
+
+    - name: Allow SSH traffic through ufw
+      ansible.builtin.command: ufw allow OpenSSH
+      when:
+        - configure_ufw | bool
+        - "'OpenSSH' not in ufw_status.stdout and '22/tcp' not in ufw_status.stdout"
+      changed_when: true
+
+    - name: Enable ufw firewall
+      ansible.builtin.command: ufw --force enable
+      when:
+        - configure_ufw | bool
+        - "'Status: active' not in ufw_status.stdout"
+      changed_when: true
+
+  handlers:
+    - name: Reload ssh
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded

@@ -1,0 +1,27 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ansible-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Ansible and ansible-lint
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ansible-core ansible-lint
+
+      - name: Check playbook syntax
+        run: ansible-playbook -i inventory.example.ini playbook.yml --syntax-check
+
+      - name: Run ansible-lint
+        run: ansible-lint playbook.yml

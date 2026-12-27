@@ -1,0 +1,11 @@
+# Real inventory containing host IPs
+inventory.ini
+
+# SSH keys and certificates
+*.pem
+*.key
+id_*
+!*.pub
+
+# Ansible retry files
+*.retry
